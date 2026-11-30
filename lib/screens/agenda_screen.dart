@@ -2,8 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/models.dart';
+import '../services/kitchen_printer_service.dart';
 import '../services/supabase_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/printer_settings_dialog.dart';
 import 'new_order_screen.dart';
 import 'owner_admin_screen.dart';
 
@@ -127,6 +129,12 @@ class _AgendaScreenState extends State<AgendaScreen> {
                 _loadRiderNames();
               },
             ),
+          IconButton(
+            tooltip: 'Configura stampante cucina',
+            icon: const Icon(Icons.print_outlined,
+                color: AppTheme.toCompleteYellow),
+            onPressed: () => showPrinterSettingsDialog(context),
+          ),
           IconButton(
             tooltip: 'Cambia profilo / Esci',
             icon: const Icon(Icons.logout),
@@ -1138,6 +1146,7 @@ class _OrderAgendaCard extends StatelessWidget {
                       }
                     },
                   ),
+                _PrintOrderButton(order: order),
                 const SizedBox(width: 6),
                 Expanded(
                   child: ElevatedButton(
@@ -1199,6 +1208,109 @@ class _OrderAgendaCard extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PrintOrderButton extends StatefulWidget {
+  final PizzeriaOrder order;
+
+  const _PrintOrderButton({required this.order});
+
+  @override
+  State<_PrintOrderButton> createState() => _PrintOrderButtonState();
+}
+
+class _PrintOrderButtonState extends State<_PrintOrderButton> {
+  bool _isPrinting = false;
+
+  Future<void> _handlePrint() async {
+    if (_isPrinting) return;
+
+    var config = await KitchenPrinterService.instance.loadConfig();
+    if (!config.isConfigured) {
+      if (!mounted) return;
+      final configured = await showPrinterSettingsDialog(context);
+      if (!configured) return;
+      config = await KitchenPrinterService.instance.loadConfig();
+      if (!config.isConfigured) return;
+    }
+
+    setState(() => _isPrinting = true);
+    try {
+      await KitchenPrinterService.instance.printKitchenOrder(widget.order);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          backgroundColor: AppTheme.moneyGreen,
+          content: Text(
+            'Comanda #${widget.order.orderNumber} inviata alla cucina',
+            style: const TextStyle(
+              color: Colors.black,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.toStartRed,
+          content: Text(msg),
+          action: SnackBarAction(
+            label: 'STAMPANTE',
+            textColor: AppTheme.toCompleteYellow,
+            onPressed: () => showPrinterSettingsDialog(context),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isPrinting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Stampa comanda cucina (tieni premuto per impostazioni)',
+      child: InkWell(
+        onTap: _isPrinting ? null : _handlePrint,
+        onLongPress: _isPrinting
+            ? null
+            : () => showPrinterSettingsDialog(context),
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 42,
+          height: 42,
+          child: Center(
+            child: _isPrinting
+                ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: AppTheme.textWhite,
+              ),
+            )
+                : Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceElevated,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppTheme.cardBorder),
+              ),
+              child: const Icon(
+                Icons.print_outlined,
+                size: 20,
+                color: AppTheme.textWhite,
+              ),
+            ),
+          ),
         ),
       ),
     );
