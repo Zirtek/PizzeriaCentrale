@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 
@@ -82,6 +83,21 @@ class KitchenPrinterService {
   static const _kPaperMmKey = 'kitchen_printer_paper_mm_v1';
   static const _kCopiesKey = 'kitchen_printer_copies_v1';
 
+  Future<void> _ensureBluetoothPermission() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+
+    final statuses = await [
+      Permission.bluetoothConnect,
+      Permission.bluetoothScan,
+    ].request();
+
+    if (statuses[Permission.bluetoothConnect]?.isGranted != true) {
+      throw Exception(
+        'Permesso Bluetooth negato dal sistema. Abilita "Dispositivi nelle vicinanze" nelle impostazioni.',
+      );
+    }
+  }
+
   Future<SavedPrinterConfig> loadConfig() async {
     final prefs = await SharedPreferences.getInstance();
     final rawType = prefs.getString(_kTypeKey);
@@ -123,17 +139,23 @@ class KitchenPrinterService {
     if (kIsWeb || !Platform.isAndroid) {
       throw Exception('La stampa Bluetooth è disponibile solo su Android.');
     }
+
+    await _ensureBluetoothPermission();
+
     try {
       final rawList =
       await _btChannel.invokeMethod<List<dynamic>>('getPairedDevices');
       if (rawList == null) return [];
-      return rawList.map((item) {
+      return rawList
+          .map((item) {
         final map = Map<String, dynamic>.from(item as Map);
         return PairedBluetoothDevice(
           name: (map['name'] as String? ?? 'Stampante Bluetooth').trim(),
           macAddress: (map['macAddress'] as String? ?? '').trim(),
         );
-      }).where((d) => d.macAddress.isNotEmpty).toList();
+      })
+          .where((d) => d.macAddress.isNotEmpty)
+          .toList();
     } on PlatformException catch (e) {
       throw Exception(e.message ?? 'Errore lettura dispositivi Bluetooth.');
     }
@@ -200,6 +222,8 @@ class KitchenPrinterService {
     if (kIsWeb || !Platform.isAndroid) {
       throw Exception('La stampa Bluetooth è disponibile solo su Android.');
     }
+
+    await _ensureBluetoothPermission();
 
     try {
       await _btChannel.invokeMethod('printBytes', {
